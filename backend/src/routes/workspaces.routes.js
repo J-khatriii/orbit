@@ -23,6 +23,7 @@ import notificationsRoutes from "./notifications.routes.js";
 import filesRoutes from "./files.routes.js";
 import invoicesRoutes from "./invoices.routes.js";
 import paymentsRoutes from "./payments.routes.js";
+import dashboardRoutes from "./dashboard.routes.js";
 
 const router = Router();
 
@@ -124,6 +125,14 @@ router.use(
 
 // Where online payments go. Owners only.
 router.use("/:workspaceId/payments", workspaceContext, requireRole("owner"), paymentsRoutes);
+
+// The money figures on the Overview page. Owners and admins only, like invoices.
+router.use(
+  "/:workspaceId/dashboard",
+  workspaceContext,
+  requireRole("owner", "admin"),
+  dashboardRoutes,
+);
 
 // The client list is internal: clients (the role) never see it.
 router.use(

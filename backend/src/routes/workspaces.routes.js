@@ -24,6 +24,8 @@ import filesRoutes from "./files.routes.js";
 import invoicesRoutes from "./invoices.routes.js";
 import paymentsRoutes from "./payments.routes.js";
 import dashboardRoutes from "./dashboard.routes.js";
+import { searchSchema } from "../schemas/search.schemas.js";
+import * as searchController from "../controllers/search.controller.js";
 
 const router = Router();
 
@@ -132,6 +134,16 @@ router.use(
   workspaceContext,
   requireRole("owner", "admin"),
   dashboardRoutes,
+);
+
+// Search across clients, projects, tasks, files, messages and (for owners and admins)
+// invoices. Internal, like the lists it searches.
+router.get(
+  "/:workspaceId/search",
+  workspaceContext,
+  requireRole("owner", "admin", "member"),
+  validate(searchSchema, "query"),
+  searchController.search,
 );
 
 // The client list is internal: clients (the role) never see it.

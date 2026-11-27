@@ -26,6 +26,7 @@ import paymentsRoutes from "./payments.routes.js";
 import dashboardRoutes from "./dashboard.routes.js";
 import { searchSchema } from "../schemas/search.schemas.js";
 import * as searchController from "../controllers/search.controller.js";
+import { uploadFile } from "../middleware/upload.js";
 
 const router = Router();
 
@@ -41,6 +42,25 @@ router.patch(
   requireRole("owner", "admin"),
   validate(updateWorkspaceSchema),
   workspacesController.updateWorkspace,
+);
+
+// The workspace logo. Every member can see it (the client portal shows it); only owners and
+// admins can change it. The role is checked before the upload is read.
+router.get("/:workspaceId/logo", workspaceContext, workspacesController.getLogo);
+
+router.put(
+  "/:workspaceId/logo",
+  workspaceContext,
+  requireRole("owner", "admin"),
+  uploadFile,
+  workspacesController.setLogo,
+);
+
+router.delete(
+  "/:workspaceId/logo",
+  workspaceContext,
+  requireRole("owner", "admin"),
+  workspacesController.removeLogo,
 );
 
 // The team list is internal: clients can't see it.

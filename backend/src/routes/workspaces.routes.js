@@ -23,6 +23,10 @@ import notificationsRoutes from "./notifications.routes.js";
 import filesRoutes from "./files.routes.js";
 import invoicesRoutes from "./invoices.routes.js";
 import paymentsRoutes from "./payments.routes.js";
+import dashboardRoutes from "./dashboard.routes.js";
+import { searchSchema } from "../schemas/search.schemas.js";
+import * as searchController from "../controllers/search.controller.js";
+import { uploadFile } from "../middleware/upload.js";
 
 const router = Router();
 
@@ -38,6 +42,25 @@ router.patch(
   requireRole("owner", "admin"),
   validate(updateWorkspaceSchema),
   workspacesController.updateWorkspace,
+);
+
+// The workspace logo. Every member can see it (the client portal shows it); only owners and
+// admins can change it. The role is checked before the upload is read.
+router.get("/:workspaceId/logo", workspaceContext, workspacesController.getLogo);
+
+router.put(
+  "/:workspaceId/logo",
+  workspaceContext,
+  requireRole("owner", "admin"),
+  uploadFile,
+  workspacesController.setLogo,
+);
+
+router.delete(
+  "/:workspaceId/logo",
+  workspaceContext,
+  requireRole("owner", "admin"),
+  workspacesController.removeLogo,
 );
 
 // The team list is internal: clients can't see it.
@@ -124,6 +147,24 @@ router.use(
 
 // Where online payments go. Owners only.
 router.use("/:workspaceId/payments", workspaceContext, requireRole("owner"), paymentsRoutes);
+
+// The money figures on the Overview page. Owners and admins only, like invoices.
+router.use(
+  "/:workspaceId/dashboard",
+  workspaceContext,
+  requireRole("owner", "admin"),
+  dashboardRoutes,
+);
+
+// Search across clients, projects, tasks, files, messages and (for owners and admins)
+// invoices. Internal, like the lists it searches.
+router.get(
+  "/:workspaceId/search",
+  workspaceContext,
+  requireRole("owner", "admin", "member"),
+  validate(searchSchema, "query"),
+  searchController.search,
+);
 
 // The client list is internal: clients (the role) never see it.
 router.use(

@@ -3,6 +3,8 @@ const WORKSPACE_COLUMNS = [
   "name",
   "slug",
   "logo_url",
+  "logo_key",
+  "logo_type",
   "brand_color",
   "default_currency",
   "timezone",
@@ -57,4 +59,16 @@ export const update = async (executor, id, changes) => {
     .returning(WORKSPACE_COLUMNS);
 
   return workspace;
+};
+
+// Where the workspace's logo is stored, if it has one.
+export const findLogo = async (executor, workspaceId) => {
+  return executor("workspaces").where({ id: workspaceId }).first(["logo_key", "logo_type"]);
+};
+
+// What emails and PDFs need to look like the agency.
+export const findBrand = async (executor, workspaceId) => {
+  return executor("workspaces")
+    .where({ id: workspaceId })
+    .first(["name", "brand_color", "logo_key", "logo_type"]);
 };

@@ -7,6 +7,7 @@ import { formatMinor } from "../lib/money.js";
 import * as invoicesRepository from "../repositories/invoices.repository.js";
 import * as notificationsRepository from "../repositories/notifications.repository.js";
 import { toInvoice } from "./serializers.js";
+import { getBrand } from "./branding.service.js";
 
 // Emails an invoice to everyone with portal access to its client. A problem with one address
 // doesn't stop the others. The sent time is recorded only if at least one email went out.
@@ -20,6 +21,7 @@ export const deliverInvoice = async ({ workspaceId, invoiceId, resend }) => {
   const users = userIds.length > 0 ? await notificationsRepository.listUsers(db, userIds) : [];
   const workspace = await invoicesRepository.findWorkspace(db, { workspaceId });
   const label = toInvoice(row).label;
+  const brand = await getBrand({ workspaceId });
   let sent = 0;
 
   for (const user of users) {
@@ -34,6 +36,7 @@ export const deliverInvoice = async ({ workspaceId, invoiceId, resend }) => {
           dueDate: row.due_date,
           url: `${env.APP_URL}/portal/invoices/${row.id}`,
           resend,
+          brand,
         }),
       });
       sent += 1;

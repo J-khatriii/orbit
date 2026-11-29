@@ -17,7 +17,11 @@ export const toWorkspace = (row, role) => {
     id: row.id,
     name: row.name,
     slug: row.slug,
-    logoUrl: row.logo_url,
+    // The logo is served by the API to members of this workspace. The version changes with every
+    // new upload, so a replaced logo shows up straight away instead of from a cached copy.
+    logoUrl: row.logo_key
+      ? `/api/v1/workspaces/${row.id}/logo?v=${row.logo_key.split("/")[1]}`
+      : null,
     brandColor: row.brand_color,
     defaultCurrency: row.default_currency,
     timezone: row.timezone,

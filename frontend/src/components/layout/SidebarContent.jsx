@@ -18,7 +18,7 @@ import {
 import { useToast } from "../ui/index.js";
 import { cn } from "../../lib/cn.js";
 import AccountMenu from "./AccountMenu.jsx";
-import OrbitLogo from "./OrbitLogo.jsx";
+import BrandMark from "./BrandMark.jsx";
 import WorkspaceSwitcher from "./WorkspaceSwitcher.jsx";
 import { useAuth } from "../../features/auth/authContext.js";
 
@@ -114,7 +114,7 @@ const SidebarContent = ({ onNavigate }) => {
 
   return (
     <>
-      <OrbitLogo className="px-2" />
+      <BrandMark className="px-2" />
 
       <WorkspaceSwitcher onSelect={onNavigate} />
 

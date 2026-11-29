@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMatches } from "react-router";
 import { Search } from "lucide-react";
-import OrbitLogo from "./OrbitLogo.jsx";
+import BrandMark from "./BrandMark.jsx";
 import { useAuth } from "../../features/auth/authContext.js";
 import MobileNav from "./MobileNav.jsx";
 import NotificationBell from "./NotificationBell.jsx";
@@ -47,7 +47,7 @@ const Topbar = () => {
       <div className="flex items-center gap-4">
         <MobileNav />
 
-        <OrbitLogo className="md:hidden" />
+        <BrandMark className="md:hidden" />
         <nav aria-label="Breadcrumb" className="hidden items-center gap-2 text-sm md:flex">
           <span className="text-ink-muted">{activeWorkspace?.name ?? "Workspace"}</span>
           {title && (

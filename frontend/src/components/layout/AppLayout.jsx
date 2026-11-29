@@ -2,8 +2,15 @@ import { Outlet } from "react-router";
 import VerifyEmailBanner from "../auth/VerifyEmailBanner.jsx";
 import Sidebar from "./Sidebar.jsx";
 import Topbar from "./Topbar.jsx";
+import { useAuth } from "../../features/auth/authContext.js";
+import { useBrandTheme } from "../../features/workspaces/useBrandTheme.js";
 
 const AppLayout = () => {
+  const { activeWorkspace } = useAuth();
+
+  // Only clients see the agency's colour. The team keeps Orbit's own look.
+  useBrandTheme(activeWorkspace?.role === "client" ? activeWorkspace.brandColor : null);
+
   return (
     <div className="flex min-h-screen bg-canvas text-ink">
       <Sidebar />

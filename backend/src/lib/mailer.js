@@ -9,8 +9,15 @@ const transporter = nodemailer.createTransport({
   auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
 });
 
-export const sendEmail = async ({ to, subject, text, html }) => {
-  const info = await transporter.sendMail({ from: env.EMAIL_FROM, to, subject, text, html });
+export const sendEmail = async ({ to, subject, text, html, attachments }) => {
+  const info = await transporter.sendMail({
+    from: env.EMAIL_FROM,
+    to,
+    subject,
+    text,
+    html,
+    attachments,
+  });
 
   logger.info({ messageId: info.messageId, subject }, "email sent");
 

@@ -65,3 +65,10 @@ export const update = async (executor, id, changes) => {
 export const findLogo = async (executor, workspaceId) => {
   return executor("workspaces").where({ id: workspaceId }).first(["logo_key", "logo_type"]);
 };
+
+// What emails and PDFs need to look like the agency.
+export const findBrand = async (executor, workspaceId) => {
+  return executor("workspaces")
+    .where({ id: workspaceId })
+    .first(["name", "brand_color", "logo_key", "logo_type"]);
+};

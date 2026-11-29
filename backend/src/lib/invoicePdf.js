@@ -5,6 +5,7 @@ const MARGIN = 50;
 const PAGE_WIDTH = 595.28;
 const RIGHT_EDGE = PAGE_WIDTH - MARGIN;
 const FOOTER_SPACE = 90;
+const PDF_LOGO_TYPES = new Set(["image/png", "image/jpeg"]);
 
 // The built-in PDF fonts only cover Latin-1. Anything else would print as garbage, so it
 // becomes a "?" instead.
@@ -30,7 +31,7 @@ const percentOf = (bps) => {
 //   invoice: the API shape (label, status, currency, dates, totals, notes, projectName)
 //   items:   [{ description, quantity, unitPriceMinor, lineTotalMinor }]
 //   client:  { companyName, billingAddress, billingEmail, taxId }
-//   issuer:  { name }
+//   issuer:  { name, logo: { content, contentType } | null, color: "#rrggbb" | null }
 export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
@@ -43,6 +44,23 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
     const money = (minor) => {
       return formatMinor(minor, invoice.currency);
     };
+
+    // The logo, if the PDF library can draw it. PNG and JPEG only: anything else (or a file
+    // that turns out to be unreadable) falls back to the agency's name.
+    const drawLogo = () => {
+      if (!issuer.logo || !PDF_LOGO_TYPES.has(issuer.logo.contentType)) {
+        return false;
+      }
+
+      try {
+        doc.image(issuer.logo.content, MARGIN, MARGIN, { fit: [180, 48] });
+
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     const limit = () => {
       return doc.page.height - FOOTER_SPACE;
     };
@@ -101,9 +119,13 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
       drawWatermark();
 
       // Header.
-      doc.font("Helvetica-Bold").fontSize(16).fillColor("#111111");
-      doc.text(safe(issuer.name), MARGIN, MARGIN, { width: 280 });
-      doc.font("Helvetica-Bold").fontSize(22).fillColor("#111111");
+      const accent = issuer.color ?? "#111111";
+
+      if (!drawLogo()) {
+        doc.font("Helvetica-Bold").fontSize(16).fillColor("#111111");
+        doc.text(safe(issuer.name), MARGIN, MARGIN, { width: 280 });
+      }
+      doc.font("Helvetica-Bold").fontSize(22).fillColor(accent);
       doc.text("INVOICE", 345, MARGIN, { width: RIGHT_EDGE - 345, align: "right" });
       doc.font("Helvetica").fontSize(11).fillColor("#555555");
       doc.text(invoice.label ?? "Draft", 345, MARGIN + 28, {
@@ -195,7 +217,7 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
 
       totalRows.forEach(([label, value, strong]) => {
         doc.font(strong ? "Helvetica-Bold" : "Helvetica").fontSize(strong ? 12 : 10);
-        doc.fillColor("#111111");
+        doc.fillColor(strong ? accent : "#111111");
         doc.text(label, 345, y, { width: 120, lineBreak: false });
         doc.text(value, 465, y, { width: RIGHT_EDGE - 465, align: "right", lineBreak: false });
         y += strong ? 22 : 17;

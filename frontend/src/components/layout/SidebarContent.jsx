@@ -5,6 +5,7 @@ import {
   Columns3,
   ClipboardList,
   CreditCard,
+  Palette,
   Folder,
   FolderOpen,
   LayoutGrid,
@@ -45,6 +46,7 @@ const NAV = [
   { label: "Approvals", icon: CircleCheck, phase: 6 },
   { label: "Invoices", to: "/invoices", icon: Receipt, hideFor: ["member", "client"] },
   { label: "Templates", to: "/templates", icon: ClipboardList, hideFor: ["client"] },
+  { label: "Branding", to: "/settings/branding", icon: Palette, hideFor: ["member", "client"] },
   {
     label: "Payments",
     to: "/settings/payments",

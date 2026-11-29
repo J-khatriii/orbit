@@ -32,6 +32,7 @@ import NewInvoicePage from "../pages/NewInvoicePage.jsx";
 import PortalInvoicesPage from "../pages/PortalInvoicesPage.jsx";
 import PortalInvoicePage from "../pages/PortalInvoicePage.jsx";
 import PaymentsSettingsPage from "../pages/PaymentsSettingsPage.jsx";
+import BrandingPage from "../pages/BrandingPage.jsx";
 
 // `handle.title` is what the topbar shows in the breadcrumb.
 export const router = createBrowserRouter([
@@ -94,6 +95,11 @@ export const router = createBrowserRouter([
               },
               { path: "my-tasks", element: <MyTasksPage />, handle: { title: "My tasks" } },
               { path: "templates", element: <TemplatesPage />, handle: { title: "Templates" } },
+              {
+                path: "settings/branding",
+                element: <BrandingPage />,
+                handle: { title: "Branding" },
+              },
               { path: "invoices", element: <InvoicesPage />, handle: { title: "Invoices" } },
               {
                 path: "invoices/new",

@@ -40,8 +40,12 @@ const request = async (method, path, body) => {
       method,
       // Sends and receives the httpOnly session cookie.
       credentials: "include",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      // A file upload sets its own Content-Type (with the boundary), so only JSON gets one.
+      headers:
+        body === undefined || body instanceof FormData
+          ? undefined
+          : { "Content-Type": "application/json" },
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(
@@ -73,6 +77,9 @@ export const api = {
   },
   post: (path, body) => {
     return request("POST", path, body);
+  },
+  put: (path, body) => {
+    return request("PUT", path, body);
   },
   patch: (path, body) => {
     return request("PATCH", path, body);

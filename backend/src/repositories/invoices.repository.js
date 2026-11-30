@@ -25,7 +25,9 @@ const columns = (executor) => {
     "clients.company_name as client_name",
     "projects.name as project_name",
     // "Overdue" is worked out, never stored.
-    executor.raw("(invoices.status = 'sent' AND invoices.due_date < CURRENT_DATE) AS overdue"),
+    executor.raw(
+      "(invoices.status = 'sent' AND invoices.due_date < workspace_today(invoices.workspace_id)) AS overdue",
+    ),
     // Always worked out from the payments, never stored.
     executor.raw(
       "COALESCE((SELECT SUM(p.amount_minor) FROM invoice_payments p WHERE p.invoice_id = invoices.id), 0)::bigint AS amount_paid_minor",
@@ -46,7 +48,9 @@ const filtered = (executor, { workspaceId, clientId, status }) => {
     query.where("invoices.client_id", clientId);
   }
   if (status === "overdue") {
-    query.where("invoices.status", "sent").whereRaw("invoices.due_date < CURRENT_DATE");
+    query
+      .where("invoices.status", "sent")
+      .whereRaw("invoices.due_date < workspace_today(invoices.workspace_id)");
   } else if (status) {
     query.where("invoices.status", status);
   }

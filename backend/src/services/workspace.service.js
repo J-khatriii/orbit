@@ -35,7 +35,23 @@ const COLUMN_NAMES = {
   timezone: "timezone",
 };
 
+const ensureKnownTimezone = async (timezone) => {
+  const known = await db("pg_timezone_names")
+    .whereRaw("lower(name) = lower(?)", [timezone])
+    .first("name");
+
+  if (!known) {
+    throw new AppError(400, "VALIDATION_ERROR", "Check the highlighted fields", {
+      fields: { timezone: "Unknown timezone" },
+    });
+  }
+};
+
 export const updateWorkspace = async (workspaceId, changes, role) => {
+  if (changes.timezone !== undefined) {
+    await ensureKnownTimezone(changes.timezone);
+  }
+
   const columns = {};
 
   for (const [key, value] of Object.entries(changes)) {

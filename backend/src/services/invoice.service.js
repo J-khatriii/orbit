@@ -359,7 +359,7 @@ export const getInvoicePdf = async ({ workspaceId, invoiceId }) => {
     invoicesRepository.findWorkspace(db, { workspaceId }),
     getBrand({ workspaceId }),
   ]);
-  const invoice = toInvoice(row, items);
+  const invoice = present(row, items);
   const pdf = await renderInvoicePdf({
     invoice,
     items: invoice.items,

@@ -104,6 +104,18 @@ export const findUserName = async (executor, userId) => {
   return row?.name ?? null;
 };
 
+// Everyone who manages the workspace's money: active owners and admins.
+export const listManagerUserIds = async (executor, { workspaceId }) => {
+  const rows = await executor("memberships")
+    .where({ workspace_id: workspaceId, status: "active" })
+    .whereIn("role", ["owner", "admin"])
+    .select("user_id");
+
+  return rows.map((row) => {
+    return row.user_id;
+  });
+};
+
 // Of these people, who has NO unread notification of this kind about the same client (or the
 // same task, for reviews)? Those are the ones worth an email.
 export const filterWithoutUnread = async (

@@ -8,6 +8,7 @@ import { renderInvoicePdf } from "../lib/invoicePdf.js";
 import { logger } from "../lib/logger.js";
 import { deliverInvoice } from "./invoiceEmail.service.js";
 import { getBrand } from "./branding.service.js";
+import { notifyPaymentNeedsAttention } from "./notification.service.js";
 
 const invalid = (fields) => {
   return new AppError(400, "VALIDATION_ERROR", "Check the highlighted fields", { fields });
@@ -513,7 +514,9 @@ export const deletePayment = async ({ workspaceId, invoiceId, paymentId }) => {
 
 // Money that arrived through Stripe. Unlike a payment typed in by hand, this can't be refused:
 // the money has already moved. It is recorded once per Stripe payment, and the invoice
-// becomes paid when what was received covers the total.
+// becomes paid when what was received covers the total. If the invoice wasn't open, or the
+// payment takes it over the total, the owners and admins are told, because it usually means
+// a refund is due.
 export const recordOnlinePayment = async ({
   workspaceId,
   invoiceId,
@@ -538,19 +541,31 @@ export const recordOnlinePayment = async ({
     if (!inserted) {
       return;
     }
+
+    const current = await loadInvoice(trx, workspaceId, locked.id);
+
     if (locked.status !== "sent") {
       logger.warn(
         { workspaceId, invoiceId, status: locked.status, externalId },
         "online payment received for an invoice that is not open",
       );
+      await notifyPaymentNeedsAttention(trx, {
+        workspaceId,
+        invoice: current,
+        amountMinor,
+        reason: locked.status,
+      });
 
       return;
     }
-
-    const current = await loadInvoice(trx, workspaceId, locked.id);
-
     if (current.amount_paid_minor > current.total_minor) {
       logger.warn({ workspaceId, invoiceId, externalId }, "online payment is more than was owed");
+      await notifyPaymentNeedsAttention(trx, {
+        workspaceId,
+        invoice: current,
+        amountMinor,
+        reason: "overpaid",
+      });
     }
     if (current.amount_paid_minor >= current.total_minor) {
       await invoicesRepository.update(trx, {

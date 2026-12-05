@@ -4,7 +4,7 @@ import { newMessageEmail, reviewRequestedEmail } from "../emails/templates.js";
 import { logger } from "../lib/logger.js";
 import { sendEmail } from "../lib/mailer.js";
 import * as notificationsRepository from "../repositories/notifications.repository.js";
-import { toNotification } from "./serializers.js";
+import { toInvoice, toNotification } from "./serializers.js";
 
 // Writes one notification per recipient. The person who caused it is never notified, and
 // someone named twice only gets one. Pass the open transaction as `executor` so the
@@ -173,6 +173,55 @@ export const notifyClientMessage = async (
     kind: "message",
     clientId: client.id,
     data: { actorName: authorName, clientName: client.company_name },
+  });
+};
+
+// Money arrived through Stripe that doesn't fit the invoice: it was already paid or void, or
+// the invoice is now overpaid. The owners and admins decide what to do (usually a refund).
+// `invoice` is a row as the invoices repository returns it.
+export const notifyPaymentNeedsAttention = async (
+  executor,
+  { workspaceId, invoice, amountMinor, reason },
+) => {
+  const userIds = await notificationsRepository.listManagerUserIds(executor, { workspaceId });
+
+  await notify(executor, {
+    workspaceId,
+    userIds,
+    kind: "payment_attention",
+    clientId: invoice.client_id,
+    data: {
+      invoiceId: invoice.id,
+      label: toInvoice(invoice).label,
+      clientName: invoice.client_name,
+      amountMinor,
+      currency: invoice.currency,
+      reason,
+    },
+  });
+};
+
+// Stripe gave money back. The owners and admins hear about it, and whether the invoice went
+// back to being owed. `invoice` is a row as the invoices repository returns it.
+export const notifyRefundRecorded = async (
+  executor,
+  { workspaceId, invoice, amountMinor, reopened },
+) => {
+  const userIds = await notificationsRepository.listManagerUserIds(executor, { workspaceId });
+
+  await notify(executor, {
+    workspaceId,
+    userIds,
+    kind: "refund_recorded",
+    clientId: invoice.client_id,
+    data: {
+      invoiceId: invoice.id,
+      label: toInvoice(invoice).label,
+      clientName: invoice.client_name,
+      amountMinor,
+      currency: invoice.currency,
+      reopened,
+    },
   });
 };
 

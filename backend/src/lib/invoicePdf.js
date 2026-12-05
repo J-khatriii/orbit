@@ -7,6 +7,13 @@ const RIGHT_EDGE = PAGE_WIDTH - MARGIN;
 const FOOTER_SPACE = 90;
 const PDF_LOGO_TYPES = new Set(["image/png", "image/jpeg"]);
 
+// The faint word across the page. Draft, void and paid invoices get one.
+const STAMPS = {
+  draft: { word: "DRAFT", color: "#000000", opacity: 0.06 },
+  void: { word: "VOID", color: "#000000", opacity: 0.06 },
+  paid: { word: "PAID", color: "#1a7f37", opacity: 0.12 },
+};
+
 // The built-in PDF fonts only cover Latin-1. Anything else would print as garbage, so it
 // becomes a "?" instead.
 const safe = (value) => {
@@ -73,9 +80,11 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
     });
     doc.on("error", reject);
 
-    // A faint word across the page for drafts and voided invoices.
+    // A faint word across the page: DRAFT, VOID or PAID.
     const drawWatermark = () => {
-      if (invoice.status !== "draft" && invoice.status !== "void") {
+      const stamp = STAMPS[invoice.status];
+
+      if (!stamp) {
         return;
       }
 
@@ -86,9 +95,9 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
       doc
         .font("Helvetica-Bold")
         .fontSize(110)
-        .fillColor("#000000")
-        .opacity(0.06)
-        .text(invoice.status === "void" ? "VOID" : "DRAFT", 0, doc.page.height / 2 - 60, {
+        .fillColor(stamp.color)
+        .opacity(stamp.opacity)
+        .text(stamp.word, 0, doc.page.height / 2 - 60, {
           width: PAGE_WIDTH,
           align: "center",
           lineBreak: false,
@@ -201,7 +210,7 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
       });
 
       // Totals.
-      if (y + 90 > limit()) {
+      if (y + 130 > limit()) {
         doc.addPage();
         y = MARGIN;
       }
@@ -209,10 +218,20 @@ export const renderInvoicePdf = ({ invoice, items, client, issuer }) => {
       doc.moveTo(345, y).lineTo(RIGHT_EDGE, y).lineWidth(0.5).strokeColor("#cccccc").stroke();
       y += 10;
 
+      // Money already received and what is still owed. Drafts and voided invoices show neither.
+      const showsPayments = invoice.status === "sent" || invoice.status === "paid";
+      const paidRows =
+        showsPayments && invoice.amountPaidMinor > 0
+          ? [
+              ["Amount paid", `-${money(invoice.amountPaidMinor)}`, false],
+              ["Balance due", money(invoice.balanceMinor), true],
+            ]
+          : [];
       const totalRows = [
         ["Subtotal", money(invoice.subtotalMinor), false],
         [`Tax (${percentOf(invoice.taxRateBps)}%)`, money(invoice.taxMinor), false],
         ["Total", money(invoice.totalMinor), true],
+        ...paidRows,
       ];
 
       totalRows.forEach(([label, value, strong]) => {

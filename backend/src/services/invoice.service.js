@@ -3,11 +3,12 @@ import { calculateTotals } from "../lib/money.js";
 import * as invoicesRepository from "../repositories/invoices.repository.js";
 import { AppError } from "../utils/AppError.js";
 import { isUuid } from "../utils/isUuid.js";
-import { toInvoice, toPayment } from "./serializers.js";
+import { toInvoice, toPayment, toRefund } from "./serializers.js";
 import { renderInvoicePdf } from "../lib/invoicePdf.js";
 import { logger } from "../lib/logger.js";
 import { deliverInvoice } from "./invoiceEmail.service.js";
 import { getBrand } from "./branding.service.js";
+import { notifyPaymentNeedsAttention, notifyRefundRecorded } from "./notification.service.js";
 
 const invalid = (fields) => {
   return new AppError(400, "VALIDATION_ERROR", "Check the highlighted fields", { fields });
@@ -129,9 +130,10 @@ export const listInvoices = async ({ workspaceId, query }) => {
 
 export const getInvoice = async ({ workspaceId, invoiceId }) => {
   const row = await loadInvoice(db, workspaceId, invoiceId);
-  const [items, payments] = await Promise.all([
+  const [items, payments, refunds] = await Promise.all([
     invoicesRepository.listItems(db, { workspaceId, invoiceId: row.id }),
     invoicesRepository.listPayments(db, { workspaceId, invoiceId: row.id }),
+    invoicesRepository.listRefunds(db, { workspaceId, invoiceId: row.id }),
   ]);
 
   return {
@@ -139,6 +141,9 @@ export const getInvoice = async ({ workspaceId, invoiceId }) => {
       ...present(row, items),
       payments: payments.map((payment) => {
         return toPayment(payment);
+      }),
+      refunds: refunds.map((refund) => {
+        return toRefund(refund);
       }),
     },
   };
@@ -359,7 +364,7 @@ export const getInvoicePdf = async ({ workspaceId, invoiceId }) => {
     invoicesRepository.findWorkspace(db, { workspaceId }),
     getBrand({ workspaceId }),
   ]);
-  const invoice = toInvoice(row, items);
+  const invoice = present(row, items);
   const pdf = await renderInvoicePdf({
     invoice,
     items: invoice.items,
@@ -511,9 +516,83 @@ export const deletePayment = async ({ workspaceId, invoiceId, paymentId }) => {
   return getInvoice({ workspaceId, invoiceId: id });
 };
 
+// Money Stripe gave back. Like an online payment it can't be refused, because it has already
+// happened. It is recorded once per Stripe refund. A paid invoice that now has less than its
+// total received goes back to sent, so it shows as owing again.
+export const recordOnlineRefund = async ({
+  workspaceId,
+  invoiceId,
+  paymentId,
+  amountMinor,
+  externalId,
+  refundedOn,
+}) => {
+  await db.transaction(async (trx) => {
+    const locked = await lockInvoice(trx, workspaceId, invoiceId);
+    const inserted = await invoicesRepository.insertRefundOnce(trx, {
+      workspace_id: workspaceId,
+      invoice_id: locked.id,
+      payment_id: paymentId,
+      amount_minor: amountMinor,
+      refunded_on: refundedOn,
+      external_id: externalId,
+    });
+
+    if (!inserted) {
+      return;
+    }
+
+    const current = await loadInvoice(trx, workspaceId, locked.id);
+    const reopened = locked.status === "paid" && current.amount_paid_minor < current.total_minor;
+
+    if (reopened) {
+      await invoicesRepository.update(trx, {
+        workspaceId,
+        id: locked.id,
+        values: { status: "sent", paid_at: null },
+      });
+    }
+
+    await notifyRefundRecorded(trx, {
+      workspaceId,
+      invoice: current,
+      amountMinor,
+      reopened,
+    });
+  });
+};
+
+// Stripe says a refund it reported earlier did not go through. The refund is removed, and a
+// sent invoice that is covered again becomes paid.
+export const reverseOnlineRefund = async ({ workspaceId, invoiceId, externalId }) => {
+  await db.transaction(async (trx) => {
+    const locked = await lockInvoice(trx, workspaceId, invoiceId);
+    const removed = await invoicesRepository.removeRefundByExternalId(trx, {
+      workspaceId,
+      externalId,
+    });
+
+    if (removed === 0) {
+      return;
+    }
+
+    const current = await loadInvoice(trx, workspaceId, locked.id);
+
+    if (locked.status === "sent" && current.amount_paid_minor >= current.total_minor) {
+      await invoicesRepository.update(trx, {
+        workspaceId,
+        id: locked.id,
+        values: { status: "paid", paid_at: trx.fn.now() },
+      });
+    }
+  });
+};
+
 // Money that arrived through Stripe. Unlike a payment typed in by hand, this can't be refused:
 // the money has already moved. It is recorded once per Stripe payment, and the invoice
-// becomes paid when what was received covers the total.
+// becomes paid when what was received covers the total. If the invoice wasn't open, or the
+// payment takes it over the total, the owners and admins are told, because it usually means
+// a refund is due.
 export const recordOnlinePayment = async ({
   workspaceId,
   invoiceId,
@@ -538,19 +617,31 @@ export const recordOnlinePayment = async ({
     if (!inserted) {
       return;
     }
+
+    const current = await loadInvoice(trx, workspaceId, locked.id);
+
     if (locked.status !== "sent") {
       logger.warn(
         { workspaceId, invoiceId, status: locked.status, externalId },
         "online payment received for an invoice that is not open",
       );
+      await notifyPaymentNeedsAttention(trx, {
+        workspaceId,
+        invoice: current,
+        amountMinor,
+        reason: locked.status,
+      });
 
       return;
     }
-
-    const current = await loadInvoice(trx, workspaceId, locked.id);
-
     if (current.amount_paid_minor > current.total_minor) {
       logger.warn({ workspaceId, invoiceId, externalId }, "online payment is more than was owed");
+      await notifyPaymentNeedsAttention(trx, {
+        workspaceId,
+        invoice: current,
+        amountMinor,
+        reason: "overpaid",
+      });
     }
     if (current.amount_paid_minor >= current.total_minor) {
       await invoicesRepository.update(trx, {

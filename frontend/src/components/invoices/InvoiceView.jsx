@@ -43,6 +43,11 @@ const InvoiceView = ({ workspaceId, invoice }) => {
   const hasPayments = invoice.amountPaidMinor > 0;
   const showPayments = invoice.status === "sent" || invoice.status === "paid";
 
+  const refundedMinor = invoice.refunds.reduce((sum, refund) => {
+    return sum + refund.amountMinor;
+  }, 0);
+  const showPaidRows = hasPayments || refundedMinor > 0;
+
   const handleVoid = async () => {
     // Close the dialog first, so the toast isn't hidden behind it.
     setConfirming(false);
@@ -210,10 +215,12 @@ const InvoiceView = ({ workspaceId, invoice }) => {
               {formatMoney(invoice.totalMinor, invoice.currency)}
             </dd>
           </div>
-          {hasPayments && (
+          {showPaidRows && (
             <>
               <div className="flex justify-between gap-4">
-                <dt className="text-ink-soft">Paid</dt>
+                <dt className="text-ink-soft">
+                  {refundedMinor > 0 ? "Paid, after refunds" : "Paid"}
+                </dt>
                 <dd className="text-ink tabular-nums">
                   {formatMoney(invoice.amountPaidMinor, invoice.currency)}
                 </dd>
@@ -268,7 +275,23 @@ const InvoiceView = ({ workspaceId, invoice }) => {
                         <Trash2 className="size-4" aria-hidden="true" />
                       </button>
                     )}
-                    ``
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {invoice.refunds.length > 0 && (
+            <ul className="divide-y divide-line border-t border-line">
+              {invoice.refunds.map((refund) => {
+                return (
+                  <li key={refund.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+                    <p className="min-w-40 flex-1 text-sm text-ink">
+                      Refunded through Stripe on {formatDay(refund.refundedOn)}
+                    </p>
+                    <p className="w-28 text-right text-sm font-medium text-clay-700 tabular-nums">
+                      -{formatMoney(refund.amountMinor, invoice.currency)}
+                    </p>
+                    <span className="size-8" aria-hidden="true" />
                   </li>
                 );
               })}

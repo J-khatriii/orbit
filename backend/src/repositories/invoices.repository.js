@@ -28,9 +28,11 @@ const columns = (executor) => {
     executor.raw(
       "(invoices.status = 'sent' AND invoices.due_date < workspace_today(invoices.workspace_id)) AS overdue",
     ),
-    // Always worked out from the payments, never stored.
+    // Always worked out from the payments and refunds, never stored.
     executor.raw(
-      "COALESCE((SELECT SUM(p.amount_minor) FROM invoice_payments p WHERE p.invoice_id = invoices.id), 0)::bigint AS amount_paid_minor",
+      `(COALESCE((SELECT SUM(p.amount_minor) FROM invoice_payments p WHERE p.invoice_id = invoices.id), 0)
+        - COALESCE((SELECT SUM(r.amount_minor) FROM invoice_refunds r WHERE r.invoice_id = invoices.id), 0)
+       )::bigint AS amount_paid_minor`,
     ),
   ];
 };
@@ -207,6 +209,42 @@ export const insertPayment = async (executor, values) => {
 
 export const removePayment = async (executor, { workspaceId, id }) => {
   await executor("invoice_payments").where({ workspace_id: workspaceId, id }).del();
+};
+
+export const listRefunds = async (executor, { workspaceId, invoiceId }) => {
+  return executor("invoice_refunds")
+    .where({ workspace_id: workspaceId, invoice_id: invoiceId })
+    .orderBy([
+      { column: "refunded_on", order: "asc" },
+      { column: "created_at", order: "asc" },
+    ])
+    .select(["id", "amount_minor", "refunded_on", "created_at"]);
+};
+
+// The payment that a Stripe payment intent became, wherever it was recorded.
+export const findPaymentByExternalId = async (executor, externalId) => {
+  return executor("invoice_payments")
+    .where({ external_id: externalId })
+    .first(["id", "workspace_id", "invoice_id"]);
+};
+
+// Inserts a refund unless one with the same Stripe id already exists. Returns whether a row
+// was added, so a repeat delivery from Stripe is a harmless no-op.
+export const insertRefundOnce = async (executor, values) => {
+  const rows = await executor("invoice_refunds")
+    .insert(values)
+    .onConflict("external_id")
+    .ignore()
+    .returning("id");
+
+  return rows.length > 0;
+};
+
+// Returns how many rows were removed (0 if the refund was never recorded).
+export const removeRefundByExternalId = async (executor, { workspaceId, externalId }) => {
+  return executor("invoice_refunds")
+    .where({ workspace_id: workspaceId, external_id: externalId })
+    .del();
 };
 
 // Inserts a payment unless one with the same external id already exists. Returns whether a

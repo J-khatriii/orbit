@@ -422,6 +422,15 @@ export const toPortalInvoice = (row, items) => {
   };
 };
 
+export const toRefund = (row) => {
+  return {
+    id: row.id,
+    amountMinor: row.amount_minor,
+    refundedOn: row.refunded_on,
+    createdAt: row.created_at,
+  };
+};
+
 export const toPayment = (row) => {
   return {
     id: row.id,

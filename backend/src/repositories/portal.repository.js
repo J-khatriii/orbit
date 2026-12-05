@@ -144,7 +144,9 @@ const invoiceColumns = (executor) => {
       "(invoices.status = 'sent' AND invoices.due_date < workspace_today(invoices.workspace_id)) AS overdue",
     ),
     executor.raw(
-      "COALESCE((SELECT SUM(p.amount_minor) FROM invoice_payments p WHERE p.invoice_id = invoices.id), 0)::bigint AS amount_paid_minor",
+      `(COALESCE((SELECT SUM(p.amount_minor) FROM invoice_payments p WHERE p.invoice_id = invoices.id), 0)
+        - COALESCE((SELECT SUM(r.amount_minor) FROM invoice_refunds r WHERE r.invoice_id = invoices.id), 0)
+       )::bigint AS amount_paid_minor`,
     ),
   ];
 };

@@ -201,6 +201,30 @@ export const notifyPaymentNeedsAttention = async (
   });
 };
 
+// Stripe gave money back. The owners and admins hear about it, and whether the invoice went
+// back to being owed. `invoice` is a row as the invoices repository returns it.
+export const notifyRefundRecorded = async (
+  executor,
+  { workspaceId, invoice, amountMinor, reopened },
+) => {
+  const userIds = await notificationsRepository.listManagerUserIds(executor, { workspaceId });
+
+  await notify(executor, {
+    workspaceId,
+    userIds,
+    kind: "refund_recorded",
+    clientId: invoice.client_id,
+    data: {
+      invoiceId: invoice.id,
+      label: toInvoice(invoice).label,
+      clientName: invoice.client_name,
+      amountMinor,
+      currency: invoice.currency,
+      reopened,
+    },
+  });
+};
+
 // Call this after any change that might have put a shared task In review. It does nothing
 // unless the task really is shared and waiting on the client.
 export const notifyReviewRequested = async (executor, { workspaceId, actorId, project, task }) => {

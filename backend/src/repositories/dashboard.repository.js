@@ -2,7 +2,8 @@ import "../db/typeParsers.js";
 
 // What is still owed on sent invoices, and how much of it is past its due date, per currency.
 // A sent invoice with a balance is by definition open; paid and void ones are left out.
-// "Past its due date" means before today in the workspace's own time zone.
+// "Past its due date" means before today in the workspace's own time zone. What was received
+// is payments minus refunds.
 export const openByCurrency = async (executor, { workspaceId }) => {
   const result = await executor.raw(
     `WITH today AS (SELECT workspace_today(?::uuid) AS day)
@@ -17,34 +18,50 @@ export const openByCurrency = async (executor, { workspaceId }) => {
        FROM invoices i
        CROSS JOIN today
        LEFT JOIN (
-         SELECT invoice_id, SUM(amount_minor) AS paid
-           FROM invoice_payments
-          WHERE workspace_id = ?
-          GROUP BY invoice_id
+         SELECT m.invoice_id, SUM(m.amount) AS paid
+           FROM (
+             SELECT invoice_id, amount_minor AS amount
+               FROM invoice_payments
+              WHERE workspace_id = ?
+             UNION ALL
+             SELECT invoice_id, -amount_minor
+               FROM invoice_refunds
+              WHERE workspace_id = ?
+           ) m
+          GROUP BY m.invoice_id
        ) p ON p.invoice_id = i.id
       WHERE i.workspace_id = ? AND i.status = 'sent'
       GROUP BY i.currency`,
-    [workspaceId, workspaceId, workspaceId],
+    [workspaceId, workspaceId, workspaceId, workspaceId],
   );
 
   return result.rows;
 };
 
-// Payments dated in the current calendar month, per currency. "Current" is the workspace's.
+// Money in minus money back, dated in the current calendar month, per currency. A payment
+// counts on its paid date and a refund on the day it was made. "Current" is the workspace's.
 export const collectedThisMonthByCurrency = async (executor, { workspaceId }) => {
   const result = await executor.raw(
-    `WITH today AS (SELECT workspace_today(?::uuid) AS day)
+    `WITH today AS (SELECT workspace_today(?::uuid) AS day),
+          movements AS (
+            SELECT invoice_id, paid_on AS day, amount_minor AS amount
+              FROM invoice_payments
+             WHERE workspace_id = ?
+            UNION ALL
+            SELECT invoice_id, refunded_on, -amount_minor
+              FROM invoice_refunds
+             WHERE workspace_id = ?
+          )
      SELECT i.currency,
-            COALESCE(SUM(p.amount_minor), 0)::bigint AS collected_minor,
-            COUNT(*)::int AS payment_count
-       FROM invoice_payments p
-       JOIN invoices i ON i.id = p.invoice_id AND i.workspace_id = p.workspace_id
+            COALESCE(SUM(m.amount), 0)::bigint AS collected_minor,
+            (COUNT(*) FILTER (WHERE m.amount > 0))::int AS payment_count
+       FROM movements m
+       JOIN invoices i ON i.id = m.invoice_id AND i.workspace_id = ?
        CROSS JOIN today
-      WHERE p.workspace_id = ?
-        AND p.paid_on >= date_trunc('month', today.day::timestamp)::date
-        AND p.paid_on < (date_trunc('month', today.day::timestamp) + interval '1 month')::date
+      WHERE m.day >= date_trunc('month', today.day::timestamp)::date
+        AND m.day < (date_trunc('month', today.day::timestamp) + interval '1 month')::date
       GROUP BY i.currency`,
-    [workspaceId, workspaceId],
+    [workspaceId, workspaceId, workspaceId, workspaceId],
   );
 
   return result.rows;
@@ -66,3 +83,4 @@ export const mostOverdueIds = async (executor, { workspaceId, limit }) => {
     return row.id;
   });
 };
+``;

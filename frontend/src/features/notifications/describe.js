@@ -55,5 +55,14 @@ export const describeNotification = (notification, role) => {
     };
   }
 
+  if (kind === "refund_recorded") {
+    const owing = data.reopened ? " The invoice is owing again." : "";
+
+    return {
+      text: `${formatMoney(data.amountMinor, data.currency)} was refunded for ${data.label}.${owing}`,
+      to: `/invoices/${data.invoiceId}`,
+    };
+  }
+
   return { text: "Something new happened", to: "/" };
 };

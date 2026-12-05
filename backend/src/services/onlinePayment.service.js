@@ -86,8 +86,83 @@ const PAID_EVENTS = new Set([
   "checkout.session.async_payment_succeeded",
 ]);
 
+const REFUND_EVENTS = new Set(["refund.created", "refund.updated", "refund.failed"]);
+
 const ignore = (reason, details) => {
   logger.warn(details, `stripe event ignored: ${reason}`);
+};
+
+// A refund Stripe made on a payment Orbit recorded. The refund is matched to its payment
+// through the payment intent, then held to the same checks as a payment: it must come from the
+// account stored for that workspace, in the invoice's currency.
+const handleRefundEvent = async (event) => {
+  const refund = event.data.object;
+  const paymentIntent =
+    typeof refund.payment_intent === "string" ? refund.payment_intent : refund.payment_intent?.id;
+
+  if (!paymentIntent) {
+    ignore("refund is not for a payment intent", { eventId: event.id });
+
+    return;
+  }
+
+  const payment = await invoicesRepository.findPaymentByExternalId(db, paymentIntent);
+
+  if (!payment) {
+    ignore("refund is not for a payment Orbit recorded", { eventId: event.id });
+
+    return;
+  }
+
+  const { workspace_id: workspaceId, invoice_id: invoiceId } = payment;
+  const account = await stripeAccountsRepository.find(db, {
+    workspaceId,
+    livemode: Boolean(event.livemode),
+  });
+
+  if (!account || event.account !== account.stripe_account_id) {
+    ignore("account does not belong to the workspace", { eventId: event.id, workspaceId });
+
+    return;
+  }
+
+  const invoice = await invoicesRepository.findById(db, { workspaceId, id: invoiceId });
+
+  if (!invoice || String(refund.currency).toUpperCase() !== invoice.currency) {
+    ignore("invoice or currency does not match", { eventId: event.id, workspaceId, invoiceId });
+
+    return;
+  }
+
+  // A refund Stripe gave up on, or that was cancelled, is taken back out if we had counted it.
+  if (event.type === "refund.failed" || ["failed", "canceled"].includes(refund.status)) {
+    await invoiceService.reverseOnlineRefund({ workspaceId, invoiceId, externalId: refund.id });
+
+    return;
+  }
+
+  // Pending and "requires action" refunds are not money back yet. Stripe sends refund.updated
+  // when they succeed.
+  if (refund.status !== "succeeded") {
+    return;
+  }
+
+  const amountMinor = fromStripeAmount(refund.amount, invoice.currency);
+
+  if (!Number.isInteger(amountMinor) || amountMinor <= 0) {
+    ignore("amount is not usable", { eventId: event.id, workspaceId, invoiceId });
+
+    return;
+  }
+
+  await invoiceService.recordOnlineRefund({
+    workspaceId,
+    invoiceId,
+    paymentId: payment.id,
+    amountMinor,
+    externalId: refund.id,
+    refundedOn: new Date(event.created * 1000).toISOString().slice(0, 10),
+  });
 };
 
 // Turns a verified Stripe event into a recorded payment. Events we don't use, and anything
@@ -101,6 +176,11 @@ export const handleStripeEvent = async (event) => {
   }
   if (event.type === "checkout.session.async_payment_failed") {
     logger.info({ eventId: event.id }, "a delayed online payment failed");
+
+    return;
+  }
+  if (REFUND_EVENTS.has(event.type)) {
+    await handleRefundEvent(event);
 
     return;
   }
